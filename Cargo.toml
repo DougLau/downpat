@@ -1,0 +1,10 @@
+[package]
+name = "md2pg"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0"
+argh = "0.1"
+pulldown-cmark = "0.13"
+yansi = "1.0"
