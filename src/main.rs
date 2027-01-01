@@ -39,62 +39,34 @@ enum Delimiter {
 }
 
 impl Delimiter {
-    /// Get spacing between words with delimiter
-    fn spacing(self, word1: &str, word2: &str) -> usize {
+    /// Check if delimiter is adjacent to previous text
+    fn is_adjacent_prev(self, prev: &str) -> bool {
         match self {
             Delimiter::Start(_) => {
-                if word1.ends_with('“')
-                    || word1.ends_with('‘')
-                    || word1.ends_with('—')
-                {
-                    return 0;
-                }
+                prev.ends_with(['“', '‘', '—'])
             }
             Delimiter::End(_) => {
-                if word2.starts_with(',')
-                    || word2.starts_with('.')
-                    || word2.starts_with('?')
-                    || word2.starts_with('”')
-                    || word2.starts_with('’')
-                    || word2.starts_with('—')
-                {
-                    return 0;
-                }
+                !prev.ends_with([',', '”', '’', ')', '"', '\''])
             }
         }
-        spacing(word1, word2)
     }
-}
 
-/// Get spacing between two words
-fn spacing(word1: &str, word2: &str) -> usize {
-    if word1.is_empty() {
-        0
-    } else if is_double_space(word1, word2) {
-        2
-    } else {
-        if word1.ends_with('_')
-            && let Some(ch) = word2.chars().next()
-            && !ch.is_alphabetic()
-        {
-            0
-        } else {
-            1
+    /// Check if delimiter is adjacent to next text
+    fn is_adjacent_next(self, text: &str) -> bool {
+        match self {
+            Delimiter::Start(_) => {
+                !text.starts_with(['”', '’', ')'])
+            }
+            Delimiter::End(_) => {
+                text.starts_with([',', '.', '?', '!', '”', '’', '—'])
+            }
         }
     }
-}
-
-/// Check if spacing between two words should be double
-///
-/// If the second word is not capitalized, assume that the punctuation is for
-/// an interjection in the middle of a sentence.
-fn is_double_space(word1: &str, word2: &str) -> bool {
-    is_terminal_punctuation(word1) && is_capitalized(word2)
 }
 
 /// Does a word end with terminal punctuation?
 fn is_terminal_punctuation(word: &str) -> bool {
-    let word = word.trim_end_matches(&['”', '’', ')', '"', '\'']);
+    let word = word.trim_end_matches(['”', '’', ')', '"', '\'']);
     word.ends_with('.') && !is_abbrev(word)
         || word.ends_with('?')
         || word.ends_with('!')
@@ -145,42 +117,72 @@ impl Chunk {
     }
 
     /// Handle a markdown event
-    fn event(&mut self, ev: Event) {
+    fn event(&mut self, ev: Event) -> bool {
         match ev {
             Event::Start(Tag::Heading { level, .. }) => {
                 self.heading_start(level);
+                true
             }
             Event::End(TagEnd::Heading(level)) => {
                 self.heading_end(level);
+                true
             }
-            Event::HardBreak => self.append_delimiter(None),
-            Event::Text(text) => self.append_text(&text),
-            Event::Start(Tag::Emphasis) => self
-                .append_delimiter(Some(Delimiter::Start(TextStyle::Emphasis))),
+            Event::HardBreak => {
+                self.append_delimiter(None);
+                true
+            }
+            Event::Text(text) => {
+                self.append_text(&text);
+                false
+            }
+            Event::Start(Tag::Emphasis) => {
+                self.append_delimiter(Some(Delimiter::Start(
+                    TextStyle::Emphasis,
+                )));
+                false
+            }
             Event::End(TagEnd::Emphasis) => {
-                self.append_delimiter(Some(Delimiter::End(TextStyle::Emphasis)))
+                self.append_delimiter(Some(Delimiter::End(
+                    TextStyle::Emphasis,
+                )));
+                false
             }
             Event::Start(Tag::Strong) => {
-                self.append_delimiter(Some(Delimiter::Start(TextStyle::Strong)))
+                self.append_delimiter(Some(Delimiter::Start(
+                    TextStyle::Strong,
+                )));
+                false
             }
             Event::End(TagEnd::Strong) => {
-                self.append_delimiter(Some(Delimiter::End(TextStyle::Strong)))
+                self.append_delimiter(Some(Delimiter::End(TextStyle::Strong)));
+                false
             }
-            Event::Start(Tag::Strikethrough) => self.append_delimiter(Some(
-                Delimiter::Start(TextStyle::Strikethrough),
-            )),
-            Event::End(TagEnd::Strikethrough) => self.append_delimiter(Some(
-                Delimiter::End(TextStyle::Strikethrough),
-            )),
-            Event::Start(Tag::Paragraph) => self.append_delimiter(None),
-            Event::End(TagEnd::Paragraph) => self.append_delimiter(None),
-            _ => {}
+            Event::Start(Tag::Strikethrough) => {
+                self.append_delimiter(Some(Delimiter::Start(
+                    TextStyle::Strikethrough,
+                )));
+                false
+            }
+            Event::End(TagEnd::Strikethrough) => {
+                self.append_delimiter(Some(Delimiter::End(
+                    TextStyle::Strikethrough,
+                )));
+                false
+            }
+            Event::Start(Tag::Paragraph) => {
+                self.append_delimiter(None);
+                true
+            }
+            Event::End(TagEnd::Paragraph) => {
+                self.append_delimiter(None);
+                true
+            }
+            _ => false,
         }
     }
 
     /// Start a heading
     fn heading_start(&mut self, level: HeadingLevel) {
-        self.finish();
         let lines = match level {
             HeadingLevel::H1 => 3,
             HeadingLevel::H2 => 4,
@@ -211,8 +213,13 @@ impl Chunk {
 
     /// Append a delimiter
     fn append_delimiter(&mut self, delim: Option<Delimiter>) {
-        if delim.is_none() {
-            self.val.push('\n');
+        match delim {
+            Some(delim) => {
+                if !delim.is_adjacent_prev(&self.val) {
+                    self.val.push(' ');
+                }
+            }
+            None => self.val.push('\n'),
         }
         self.delimiter = delim;
     }
@@ -220,72 +227,90 @@ impl Chunk {
     /// Append text to the chunk
     fn append_text(&mut self, text: &str) {
         for word in text.split_whitespace() {
-            let spaces = match self.delimiter {
-                None => spacing(self.last_word(), word),
-                Some(delim) => delim.spacing(self.last_word(), word),
-            };
-            if let Some(Delimiter::End(sty)) = self.delimiter {
-                self.val.push_str(sty.as_str());
+            match self.delimiter {
+                Some(Delimiter::Start(sty)) | Some(Delimiter::End(sty)) => {
+                    self.val.push_str(sty.as_str());
+                }
+                None => (),
             }
+            let spaces = match self.delimiter {
+                Some(delim) if delim.is_adjacent_next(word) => 0,
+                _ => 1,
+            };
             for _ in 0..spaces {
                 self.val.push(' ');
-            }
-            if let Some(Delimiter::Start(sty)) = self.delimiter {
-                self.val.push_str(sty.as_str());
             }
             self.delimiter = None;
             self.val.push_str(word);
         }
     }
 
-    /// Get the last word
-    fn last_word(&self) -> &str {
-        match self.val.rsplit_once(' ') {
-            Some((_pre, word)) => word,
-            None => &self.val,
+    /// Finish current chunk
+    fn finish(&mut self) {
+        while self.is_line_complete() {
+            self.finish_line();
         }
     }
 
-    /// Get end of line (byte offset)
-    fn end(&self) -> Option<usize> {
-        let mut idx = None;
-        let mut chars = 0;
-        for (i, c) in self.val.char_indices() {
-            chars += 1;
-            if chars > self.width {
-                return idx;
-            } else if c.is_whitespace() {
-                idx = Some(i);
-                if c == '\n' {
-                    return idx;
+    /// Finish current line
+    fn finish_line(&mut self) {
+        let mut last_word = "";
+        let mut idx = 0;
+        let mut width = 0;
+        for (i, ch) in self.val.char_indices() {
+            if ch.is_whitespace() {
+                let word = self.val[idx..i].trim();
+                if !word.is_empty() {
+                    width += word.chars().count();
+                    let mut spacing = 0;
+                    if !last_word.is_empty() {
+                        if self.is_double_space(last_word, word) {
+                            spacing = 2;
+                        } else {
+                            spacing = 1;
+                        }
+                    }
+                    width += spacing;
+                    if width >= self.width {
+                        break;
+                    }
+                    for _ in 0..spacing {
+                        print!(" ");
+                    }
+                    print!("{word}");
+                    last_word = word;
+                }
+                idx = i + 1;
+                if ch == '\n' {
+                    break;
                 }
             }
         }
-        None
+        println!();
+        self.val.replace_range(..idx, "");
+        while self.val.starts_with(' ') {
+            self.val.remove(0);
+        }
     }
 
-    /// Get next line (if complete)
-    fn next_line(&self) -> Option<&str> {
-        self.end().map(|i| (self.val[..i]).trim())
-    }
-
-    /// Advance to the next line
-    fn advance(&mut self) {
-        if let Some(i) = self.end() {
-            self.val.replace_range(..=i, "");
-            while self.val.starts_with(' ') {
-                self.val.remove(0);
+    /// Is the line complete?
+    fn is_line_complete(&self) -> bool {
+        let mut chars = 0;
+        for ch in self.val.chars() {
+            chars += 1;
+            if chars > self.width || ch == '\n' {
+                return true;
             }
         }
+        false
     }
 
-    /// Finish the chunk
-    fn finish(&mut self) {
-        let val = self.val.as_str().trim();
-        if !val.is_empty() {
-            println!("{val}");
-        }
-        self.val.clear();
+    /// Check if spacing between two words should be double
+    ///
+    /// If the second word is not capitalized, assume that the punctuation is for
+    /// an interjection in the middle of a sentence.
+    fn is_double_space(&self, word1: &str, word2: &str) -> bool {
+        is_terminal_punctuation(word1) && is_capitalized(word2)
     }
 }
 
@@ -333,12 +358,9 @@ fn main() -> Result<()> {
     opt.insert(Options::ENABLE_SMART_PUNCTUATION);
     opt.insert(Options::ENABLE_STRIKETHROUGH);
     for ev in TextMergeStream::new(Parser::new_ext(&md, opt)) {
-        chunk.event(ev);
-        while let Some(val) = chunk.next_line() {
-            println!("{val}");
-            chunk.advance();
+        if chunk.event(ev) {
+            chunk.finish();
         }
     }
-    chunk.finish();
     Ok(())
 }
