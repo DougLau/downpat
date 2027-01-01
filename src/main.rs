@@ -42,9 +42,7 @@ impl Delimiter {
     /// Check if delimiter is adjacent to previous text
     fn is_adjacent_prev(self, prev: &str) -> bool {
         match self {
-            Delimiter::Start(_) => {
-                prev.ends_with(['“', '‘', '—'])
-            }
+            Delimiter::Start(_) => prev.ends_with(['“', '‘', '—']),
             Delimiter::End(_) => {
                 !prev.ends_with([',', '”', '’', ')', '"', '\''])
             }
@@ -54,9 +52,7 @@ impl Delimiter {
     /// Check if delimiter is adjacent to next text
     fn is_adjacent_next(self, text: &str) -> bool {
         match self {
-            Delimiter::Start(_) => {
-                !text.starts_with(['”', '’', ')'])
-            }
+            Delimiter::Start(_) => !text.starts_with(['”', '’', ')']),
             Delimiter::End(_) => {
                 text.starts_with([',', '.', '?', '!', '”', '’', '—'])
             }
@@ -66,7 +62,7 @@ impl Delimiter {
 
 /// Does a word end with terminal punctuation?
 fn is_terminal_punctuation(word: &str) -> bool {
-    let word = word.trim_end_matches(['”', '’', ')', '"', '\'']);
+    let word = word.trim_end_matches(['”', '’', ')', '"', '\'', '_']);
     word.ends_with('.') && !is_abbrev(word)
         || word.ends_with('?')
         || word.ends_with('!')
@@ -310,7 +306,7 @@ impl Chunk {
     /// If the second word is not capitalized, assume that the punctuation is for
     /// an interjection in the middle of a sentence.
     fn is_double_space(&self, word1: &str, word2: &str) -> bool {
-        is_terminal_punctuation(word1) && is_capitalized(word2)
+        self.double && is_terminal_punctuation(word1) && is_capitalized(word2)
     }
 }
 
