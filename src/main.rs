@@ -5,6 +5,7 @@ use pulldown_cmark::{
     Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeStream,
 };
 use std::io::{IsTerminal, Read, stdin};
+use std::path::PathBuf;
 
 /// Text style tags
 #[derive(Clone, Copy, Debug)]
@@ -122,7 +123,7 @@ fn is_capitalized(word: &str) -> bool {
 /// Text chunk handler
 #[derive(Clone, Debug)]
 struct Chunk {
-    /// Character width
+    /// Maximum width to flow text (characters)
     width: usize,
     /// Double-space between sentences
     double: bool,
@@ -291,28 +292,42 @@ impl Chunk {
 /// Command-line arguments
 #[derive(FromArgs, Debug, PartialEq)]
 struct Args {
-    /// character width
+    /// maximum width to flow text (characters)
     #[argh(option, short = 'w', default = "72")]
     width: usize,
     /// double-space between sentences
     #[argh(switch, short = 'd')]
     double: bool,
-    /// markdown file name (stdin if not specified)
+    /// markdown file path (stdin if not specified)
     #[argh(positional)]
-    file: Option<String>,
+    path: Option<PathBuf>,
+}
+
+impl Args {
+    /// Get markdown as a string
+    fn markdown(&self) -> Result<String> {
+        match &self.path {
+            Some(path) => Ok(std::fs::read_to_string(path)?),
+            None => {
+                let mut stdin = stdin();
+                if stdin.is_terminal() {
+                    let early_exit =
+                        Args::from_args(&["downpat"], &["--help"]).unwrap_err();
+                    eprintln!("{}", early_exit.output);
+                    anyhow::bail!("Specify path or redirect stdin");
+                }
+                let mut md = String::new();
+                stdin.read_to_string(&mut md)?;
+                Ok(md)
+            }
+        }
+    }
 }
 
 /// Main entry point
 fn main() -> Result<()> {
     let args: Args = argh::from_env();
-    let mut stdin = stdin();
-    if stdin.is_terminal() {
-        use yansi::Paint;
-        eprintln!("{0} stdin must be redirected {0}", "!!!".bright_yellow());
-        return Ok(());
-    }
-    let mut md = String::new();
-    stdin.read_to_string(&mut md)?;
+    let md = args.markdown()?;
     let mut chunk = Chunk::new(args.double, args.width);
     let mut opt = Options::empty();
     opt.insert(Options::ENABLE_SMART_PUNCTUATION);
