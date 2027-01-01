@@ -192,19 +192,21 @@ impl Chunk {
 
     /// End a heading
     fn heading_end(&mut self, level: HeadingLevel) {
-        let val = self.val.as_str().trim();
-        if !val.is_empty() {
-            let width = val.chars().count();
-            let indent = match level {
-                HeadingLevel::H6 => self.width.saturating_sub(width + 1),
-                _ => (self.width.saturating_sub(width)) / 2,
-            };
-            for _ in 0..indent {
-                print!(" ");
+        self.append_delimiter(None);
+        while self.is_line_complete() {
+            let line = self.build_line();
+            if !line.is_empty() {
+                let width = line.chars().count();
+                let indent = match level {
+                    HeadingLevel::H6 => self.width.saturating_sub(width + 1),
+                    _ => (self.width.saturating_sub(width)) / 2,
+                };
+                for _ in 0..indent {
+                    print!(" ");
+                }
+                println!("{line}");
             }
-            println!("{val}");
         }
-        self.val.clear();
     }
 
     /// Append a delimiter
@@ -244,12 +246,14 @@ impl Chunk {
     /// Finish current chunk
     fn finish(&mut self) {
         while self.is_line_complete() {
-            self.finish_line();
+            let line = self.build_line();
+            println!("{line}");
         }
     }
 
-    /// Finish current line
-    fn finish_line(&mut self) {
+    /// Build current line
+    fn build_line(&mut self) -> String {
+        let mut line = String::new();
         let mut last_word = "";
         let mut idx = 0;
         let mut width = 0;
@@ -271,9 +275,9 @@ impl Chunk {
                         break;
                     }
                     for _ in 0..spacing {
-                        print!(" ");
+                        line.push(' ');
                     }
-                    print!("{word}");
+                    line.push_str(word);
                     last_word = word;
                 }
                 idx = i + 1;
@@ -282,11 +286,11 @@ impl Chunk {
                 }
             }
         }
-        println!();
         self.val.replace_range(..idx, "");
         while self.val.starts_with(' ') {
             self.val.remove(0);
         }
+        line
     }
 
     /// Is the line complete?
