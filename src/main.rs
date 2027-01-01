@@ -7,6 +7,33 @@ use pulldown_cmark::{
 use std::io::{IsTerminal, Read, stdin};
 use std::path::PathBuf;
 
+/// Line justification
+#[derive(Clone, Copy, Debug)]
+enum Justification {
+    Left,
+    Center,
+    Right,
+}
+
+impl Justification {
+    /// Get justification from a heading level
+    fn from_heading(level: HeadingLevel) -> Self {
+        match level {
+            HeadingLevel::H6 => Justification::Right,
+            _ => Justification::Center,
+        }
+    }
+
+    /// Get indent (number of spaces)
+    fn indent(self, width: usize, max_width: usize) -> usize {
+        match self {
+            Justification::Left => 0,
+            Justification::Center => (max_width.saturating_sub(width)) / 2,
+            Justification::Right => max_width.saturating_sub(width + 1),
+        }
+    }
+}
+
 /// Text style tags
 #[derive(Clone, Copy, Debug)]
 enum TextStyle {
@@ -16,6 +43,8 @@ enum TextStyle {
     Strong,
     /// `<del>` tag; single or double `~` (strikethrough)
     Strikethrough,
+    /// Verse style; indented or fenced code block
+    Verse,
 }
 
 impl TextStyle {
@@ -25,6 +54,7 @@ impl TextStyle {
             TextStyle::Emphasis => "_",
             TextStyle::Strong => "**",
             TextStyle::Strikethrough => "~",
+            TextStyle::Verse => "",
         }
     }
 }
@@ -131,6 +161,14 @@ impl Chunk {
                 self.append_text(&text);
                 false
             }
+            Event::Start(Tag::CodeBlock(_)) => {
+                self.append_delimiter(Some(Delimiter::Start(TextStyle::Verse)));
+                false
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                self.append_delimiter(Some(Delimiter::End(TextStyle::Verse)));
+                true
+            }
             Event::Start(Tag::Emphasis) => {
                 self.append_delimiter(Some(Delimiter::Start(
                     TextStyle::Emphasis,
@@ -195,17 +233,20 @@ impl Chunk {
         self.append_delimiter(None);
         while self.is_line_complete() {
             let line = self.build_line();
-            if !line.is_empty() {
-                let width = line.chars().count();
-                let indent = match level {
-                    HeadingLevel::H6 => self.width.saturating_sub(width + 1),
-                    _ => (self.width.saturating_sub(width)) / 2,
-                };
-                for _ in 0..indent {
-                    print!(" ");
-                }
-                println!("{line}");
+            let just = Justification::from_heading(level);
+            self.finish_line(&line, just);
+        }
+    }
+
+    /// Finish a line
+    fn finish_line(&self, line: &str, just: Justification) {
+        if !line.is_empty() {
+            let width = line.chars().count();
+            let indent = just.indent(width, self.width);
+            for _ in 0..indent {
+                print!(" ");
             }
+            println!("{line}");
         }
     }
 
@@ -224,6 +265,13 @@ impl Chunk {
 
     /// Append text to the chunk
     fn append_text(&mut self, text: &str) {
+        if let Some(Delimiter::Start(TextStyle::Verse)) = self.delimiter {
+            if !self.val.is_empty() {
+                self.val.push('\n');
+            }
+            self.val.push_str(text);
+            return;
+        }
         for word in text.split_whitespace() {
             match self.delimiter {
                 Some(Delimiter::Start(sty)) | Some(Delimiter::End(sty)) => {
@@ -245,10 +293,35 @@ impl Chunk {
 
     /// Finish current chunk
     fn finish(&mut self) {
+        if let Some(Delimiter::End(TextStyle::Verse)) = self.delimiter {
+            self.finish_verse();
+            return;
+        }
         while self.is_line_complete() {
             let line = self.build_line();
             println!("{line}");
         }
+    }
+
+    /// Finish a verse (code block)
+    fn finish_verse(&mut self) {
+        let width = self
+            .val
+            .split('\n')
+            .map(|ln| ln.chars().count())
+            .max()
+            .unwrap_or(0);
+        for line in self.val.split('\n') {
+            if !line.trim().is_empty() {
+                let indent = Justification::Center.indent(width, self.width);
+                for _ in 0..indent {
+                    print!(" ");
+                }
+                self.finish_line(line, Justification::Left);
+            }
+        }
+        self.val.clear();
+        self.delimiter = None;
     }
 
     /// Build current line

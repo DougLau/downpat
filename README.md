@@ -9,6 +9,7 @@
 - Emphasis delimiters normalized to single `_`
 - Strong delimiters normalized to double `**`
 - Strikethrough delimiters normalized to single `~`
+- Code blocks (indented or fenced) for poetry or verse
 - Smart punctuation:
   * "double quotes" => “double quotes”
   * 'single quotes' => ‘single quotes’
