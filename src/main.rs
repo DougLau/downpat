@@ -1,12 +1,10 @@
 // downpat: convert markdown to "Plain Text"
 use anyhow::Result;
+use argh::FromArgs;
 use pulldown_cmark::{
     Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeStream,
 };
 use std::io::{IsTerminal, Read, stdin};
-
-/// Character width
-const WIDTH: usize = 72;
 
 /// Text style tags
 #[derive(Clone, Copy, Debug)]
@@ -90,26 +88,15 @@ fn spacing(word1: &str, word2: &str) -> usize {
 /// If the second word is not capitalized, assume that the punctuation is for
 /// an interjection in the middle of a sentence.
 fn is_double_space(word1: &str, word2: &str) -> bool {
-    is_capitalized(word2)
-        && (word1.ends_with('.') && !is_abbrev(word1)
-            || word1.ends_with('?')
-            || word1.ends_with('!')
-            || word1.ends_with(".”")
-            || word1.ends_with("?”")
-            || word1.ends_with("!”")
-            || word1.ends_with(".’")
-            || word1.ends_with("?’")
-            || word1.ends_with("!’")
-            || word1.ends_with(".)")
-            || word1.ends_with("?)")
-            || word1.ends_with("!)"))
+    is_terminal_punctuation(word1) && is_capitalized(word2)
 }
 
-// Is a word capitalized? (first alphabetic character)
-fn is_capitalized(word: &str) -> bool {
-    word.chars()
-        .find_map(|ch| ch.is_alphabetic().then_some(ch.is_uppercase()))
-        .unwrap_or(false)
+/// Does a word end with terminal punctuation?
+fn is_terminal_punctuation(word: &str) -> bool {
+    let word = word.trim_end_matches(&['”', '’', ')', '"', '\'']);
+    word.ends_with('.') && !is_abbrev(word)
+        || word.ends_with('?')
+        || word.ends_with('!')
 }
 
 /// Check if a word is an abbreviation ending in '.'
@@ -125,19 +112,35 @@ fn is_abbrev(word: &str) -> bool {
         || word.ends_with("ST.")
 }
 
-/// Text line handler
-#[derive(Clone, Debug, Default)]
-struct Line {
+// Is a word capitalized? (first alphabetic character)
+fn is_capitalized(word: &str) -> bool {
+    word.chars()
+        .find_map(|ch| ch.is_alphabetic().then_some(ch.is_uppercase()))
+        .unwrap_or(false)
+}
+
+/// Text chunk handler
+#[derive(Clone, Debug)]
+struct Chunk {
+    /// Character width
+    width: usize,
+    /// Double-space between sentences
+    double: bool,
     /// String value
     val: String,
     /// Delimiter tag
     delimiter: Option<Delimiter>,
 }
 
-impl Line {
-    /// Create a new line
-    fn new() -> Self {
-        Line::default()
+impl Chunk {
+    /// Create a new chunk
+    fn new(double: bool, width: usize) -> Self {
+        Chunk {
+            double,
+            width,
+            val: String::with_capacity(80),
+            delimiter: None,
+        }
     }
 
     /// Handle a markdown event
@@ -194,8 +197,8 @@ impl Line {
         if !val.is_empty() {
             let width = val.chars().count();
             let indent = match level {
-                HeadingLevel::H6 => WIDTH.saturating_sub(width + 1),
-                _ => (WIDTH.saturating_sub(width)) / 2,
+                HeadingLevel::H6 => self.width.saturating_sub(width + 1),
+                _ => (self.width.saturating_sub(width)) / 2,
             };
             for _ in 0..indent {
                 print!(" ");
@@ -213,7 +216,7 @@ impl Line {
         self.delimiter = delim;
     }
 
-    /// Append text to the line
+    /// Append text to the chunk
     fn append_text(&mut self, text: &str) {
         for word in text.split_whitespace() {
             let spaces = match self.delimiter {
@@ -248,7 +251,7 @@ impl Line {
         let mut chars = 0;
         for (i, c) in self.val.char_indices() {
             chars += 1;
-            if chars > WIDTH {
+            if chars > self.width {
                 return idx;
             } else if c.is_whitespace() {
                 idx = Some(i);
@@ -275,7 +278,7 @@ impl Line {
         }
     }
 
-    /// Finish the line
+    /// Finish the chunk
     fn finish(&mut self) {
         let val = self.val.as_str().trim();
         if !val.is_empty() {
@@ -285,8 +288,23 @@ impl Line {
     }
 }
 
+/// Command-line arguments
+#[derive(FromArgs, Debug, PartialEq)]
+struct Args {
+    /// character width
+    #[argh(option, short = 'w', default = "72")]
+    width: usize,
+    /// double-space between sentences
+    #[argh(switch, short = 'd')]
+    double: bool,
+    /// markdown file name (stdin if not specified)
+    #[argh(positional)]
+    file: Option<String>,
+}
+
 /// Main entry point
 fn main() -> Result<()> {
+    let args: Args = argh::from_env();
     let mut stdin = stdin();
     if stdin.is_terminal() {
         use yansi::Paint;
@@ -295,17 +313,17 @@ fn main() -> Result<()> {
     }
     let mut md = String::new();
     stdin.read_to_string(&mut md)?;
-    let mut line = Line::new();
+    let mut chunk = Chunk::new(args.double, args.width);
     let mut opt = Options::empty();
     opt.insert(Options::ENABLE_SMART_PUNCTUATION);
     opt.insert(Options::ENABLE_STRIKETHROUGH);
     for ev in TextMergeStream::new(Parser::new_ext(&md, opt)) {
-        line.event(ev);
-        while let Some(val) = line.next_line() {
+        chunk.event(ev);
+        while let Some(val) = chunk.next_line() {
             println!("{val}");
-            line.advance();
+            chunk.advance();
         }
     }
-    line.finish();
+    chunk.finish();
     Ok(())
 }
