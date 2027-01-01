@@ -1,5 +1,11 @@
 [package]
 name = "downpat"
+description = "Convert markdown to plain text"
+license = "MIT OR Apache-2.0"
+keywords = ["markdown", "text"]
+categories = ["text-processing", "command-line-utilities"]
+repository = "https://github.com/DougLau/downpat/"
+readme = "README.md"
 version = "0.1.0"
 edition = "2024"
 
