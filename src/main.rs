@@ -1,4 +1,4 @@
-// md2pg: markdown to "Project Gutenberg" text, with centered titles, etc.
+// downpat: convert markdown to "Plain Text"
 use anyhow::Result;
 use pulldown_cmark::{
     Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeStream,
