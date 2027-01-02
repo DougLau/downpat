@@ -14,8 +14,8 @@
   * "double quotes" => “double quotes”
   * 'single quotes' => ‘single quotes’
   * ellipsis `...` => `…`
-  * double hyphen to en-dask `--` => `–`
-  * triple hyphen to em-dask `---` => `—`
+  * double hyphen to en-dash `--` => `–`
+  * triple hyphen to em-dash `---` => `—`
 
 
 [Markdown]: https://commonmark.org/
