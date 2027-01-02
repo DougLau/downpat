@@ -3,8 +3,9 @@ use anyhow::Result;
 use argh::FromArgs;
 use pulldown_cmark::{
     Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeStream,
+    html::write_html_io,
 };
-use std::io::{IsTerminal, Read, stdin};
+use std::io::{IsTerminal, Read, stdin, stdout};
 use std::path::PathBuf;
 
 /// Line justification
@@ -390,6 +391,9 @@ impl Chunk {
 /// Command-line arguments
 #[derive(FromArgs, Debug, PartialEq)]
 struct Args {
+    /// output to HTML
+    #[argh(switch, short = 'h')]
+    html: bool,
     /// maximum width to flow text (characters)
     #[argh(option, short = 'w', default = "72")]
     width: usize,
@@ -426,13 +430,18 @@ impl Args {
 fn main() -> Result<()> {
     let args: Args = argh::from_env();
     let md = args.markdown()?;
-    let mut chunk = Chunk::new(args.double, args.width);
     let mut opt = Options::empty();
     opt.insert(Options::ENABLE_SMART_PUNCTUATION);
     opt.insert(Options::ENABLE_STRIKETHROUGH);
-    for ev in TextMergeStream::new(Parser::new_ext(&md, opt)) {
-        if chunk.event(ev) {
-            chunk.finish();
+    let stream = TextMergeStream::new(Parser::new_ext(&md, opt));
+    if args.html {
+        write_html_io(stdout(), stream)?;
+    } else {
+        let mut chunk = Chunk::new(args.double, args.width);
+        for ev in stream {
+            if chunk.event(ev) {
+                chunk.finish();
+            }
         }
     }
     Ok(())
